@@ -180,7 +180,7 @@ def reindex(settings: Settings) -> ReindexResponse:
 
 def ensure_index(settings: Settings) -> None:
     """惰性建库：meta 缺失 / 指纹不符 / collection 计数不符（含检查抛异常）→ 重建；
-    否则内存为空且 collection 非空 → 加载到内存。"""
+    否则直接使用已加载的内存态。"""
     with _index_lock:
         meta = read_index_meta(settings.assistant_chroma_path)
         if meta is None or meta.get("fingerprint") != profile_fingerprint(
@@ -190,6 +190,10 @@ def ensure_index(settings: Settings) -> None:
             return
         try:
             store = _get_store(settings)
+            if store.doc_count == 0:
+                # 冷启动（进程重启后新 store）：先打开持久化 collection 并加载文档，
+                # 再做计数比对，否则未加载 store 计数恒为 0 会误触发全量重建
+                store.load_for_query()
             count = store.get_collection_count()
         except Exception:
             # 数据目录半损 / 句柄失效等，一律视为需要重建
@@ -199,8 +203,6 @@ def ensure_index(settings: Settings) -> None:
         if count != meta.get("chunks"):
             reindex(settings)
             return
-        if store.doc_count == 0 and count > 0:
-            store.load_for_query()
 
 
 def status(settings: Settings) -> AssistantStatusResponse:

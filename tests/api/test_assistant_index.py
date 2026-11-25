@@ -112,6 +112,21 @@ def test_missing_collection_with_stale_meta_rebuilds(tmp_path, embed_spy):
     assert store.get_collection_count() >= 1
 
 
+def test_cold_restart_does_not_reembed(tmp_path, embed_spy, monkeypatch):
+    p = tmp_path / "profile"
+    p.mkdir()
+    (p / "a.txt").write_text("冷启动测试内容", encoding="utf-8")
+    s = _settings(tmp_path)
+    service.ensure_index(s)
+    calls_after_build = len(embed_spy)
+    assert calls_after_build >= 1
+    # 模拟进程重启：store 缓存清空，Chroma 持久化数据与 meta 仍在
+    monkeypatch.setattr(service, "_store_cache", {})
+    service.ensure_index(s)
+    assert len(embed_spy) == calls_after_build  # 有效持久化索引不重新 embedding
+    assert service._get_store(s).doc_count >= 1  # 新 store 已加载文档
+
+
 def test_concurrent_ensure_rebuilds_once(tmp_path, embed_spy):
     p = tmp_path / "profile"
     p.mkdir()
