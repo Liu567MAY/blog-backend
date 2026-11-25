@@ -1,5 +1,7 @@
 import hashlib
 
+import pytest
+
 from app.core.config import Settings
 from app.modules.assistant.store import ProfileVectorStore, read_index_meta, write_index_meta
 
@@ -24,6 +26,19 @@ def _settings(tmp_path):
         assistant_embedding_api_endpoint="http://fake",
         assistant_embedding_api_key="fake",
     )
+
+
+def _equidistant_embedding(texts):
+    """构造与给定各文本向量等距的单位查询向量（归一化角平分线）。
+
+    fake_embed 是 8 维字符哈希，MD5 桶碰撞使任意"无关文本"都难以与文档向量正交；
+    角平分线 q = normalize(d0 + d1) 对两个单位向量满足 q·d0 == q·d1，
+    故 L2 距离相等 → 归一化向量分均为 0（chroma float32 存储引入 ~1e-8 噪声）。
+    """
+    vecs = fake_embed(texts)
+    summed = [sum(v[i] for v in vecs) for i in range(8)]
+    n = sum(x * x for x in summed) ** 0.5
+    return [x / n for x in summed]
 
 
 def test_build_load_search_roundtrip(tmp_path):
@@ -64,6 +79,44 @@ def test_hybrid_fusion_uses_bm25(tmp_path):
     )
     hits = store.search("量子力学纠缠态", query_embedding=fake_embed(["完全无关内容"])[0])
     assert hits and hits[0][0] == 0  # 查询向量无关时，BM25 精确词命中仍上榜
+    # 单文档 + 无关查询向量 → 向量分 0，BM25 归一化 1 → 融合分 = bm25_weight = 0.3
+    assert hits[0][1] == pytest.approx(0.3)
+
+
+def test_bm25_flips_ordering_when_vectors_equidistant(tmp_path):
+    s = _settings(tmp_path)
+    s.assistant_hybrid_search_enabled = True
+    store = ProfileVectorStore(s, fake_embed)
+    t0 = "【a.txt】\n苹果香蕉橘子"
+    t1 = "【b.txt】\n量子力学纠缠态实验"
+    store.build(
+        [
+            {"text": t0, "metadata": {"source": "a.txt", "part": 0}},
+            {"text": t1, "metadata": {"source": "b.txt", "part": 0}},
+        ]
+    )
+    # 等距查询向量 → 两文档归一化向量分均为 0；BM25 查询词只命中 pos1 → 归一化 1.0
+    hits = store.search("量子力学纠缠态", query_embedding=_equidistant_embedding([t0, t1]))
+    assert hits[0][0] == 1
+    assert hits[0][1] == pytest.approx(0.3)  # BM25 在向量分为 0 时仍决定排序，钉死 0.3 权重
+
+
+def test_hybrid_off_ignores_bm25(tmp_path):
+    s = _settings(tmp_path)
+    s.assistant_hybrid_search_enabled = False
+    store = ProfileVectorStore(s, fake_embed)
+    t0 = "【a.txt】\n苹果香蕉橘子"
+    t1 = "【b.txt】\n量子力学纠缠态实验"
+    store.build(
+        [
+            {"text": t0, "metadata": {"source": "a.txt", "part": 0}},
+            {"text": t1, "metadata": {"source": "b.txt", "part": 0}},
+        ]
+    )
+    hits = store.search("量子力学纠缠态", query_embedding=_equidistant_embedding([t0, t1]))
+    assert hits
+    # 关闭混合检索后无 BM25 贡献（若泄漏会出现 0.3）；abs 容差吸收 chroma float32 噪声
+    assert all(score == pytest.approx(0.0, abs=1e-6) for _, score in hits)
 
 
 def test_index_meta_roundtrip(tmp_path):
