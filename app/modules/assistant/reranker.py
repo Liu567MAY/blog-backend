@@ -1,5 +1,5 @@
 """
-Rerank 客户端：调用独立网关的 /v1/rerank 接口（OpenAI 风格扩展协议）。
+Rerank 客户端：支持 OpenAI 风格与阿里云原生接口。
 失败/超时/未启用时返回 None，由调用方降级使用融合分数。
 """
 
@@ -28,12 +28,20 @@ class Reranker:
         ):
             return None
 
-        payload = {
-            "model": cfg.assistant_rerank_model,
-            "query": query,
-            "documents": documents,
-            "top_n": min(top_n or cfg.assistant_rerank_top_k, len(documents)),
-        }
+        top_n = min(top_n or cfg.assistant_rerank_top_k, len(documents))
+        if cfg.assistant_rerank_api_style == "dashscope":
+            payload = {
+                "model": cfg.assistant_rerank_model,
+                "input": {"query": query, "documents": documents},
+                "parameters": {"top_n": top_n, "return_documents": False},
+            }
+        else:
+            payload = {
+                "model": cfg.assistant_rerank_model,
+                "query": query,
+                "documents": documents,
+                "top_n": top_n,
+            }
         headers = {"Content-Type": "application/json"}
         if cfg.assistant_rerank_api_key:
             headers["Authorization"] = f"Bearer {cfg.assistant_rerank_api_key}"
@@ -46,6 +54,8 @@ class Reranker:
                 resp.raise_for_status()
                 data = resp.json()
             results = data.get("results", [])
+            if not results and isinstance(data.get("output"), dict):
+                results = data["output"].get("results", [])
             out = [
                 (int(r["index"]), float(r.get("relevance_score", r.get("score", 0.0))))
                 for r in results

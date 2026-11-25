@@ -895,7 +895,8 @@ degraded / fallback 语义：
 | ASSISTANT_LLM_TIMEOUT | `60` | LLM 请求超时（秒） |
 | ASSISTANT_LLM_EXTRA_BODY | 空 | JSON 字符串，透传给 chat.completions（如关闭思考模式）；非法 JSON 返回 503 |
 | ASSISTANT_RERANK_ENABLED | `true` | 是否启用 rerank |
-| ASSISTANT_RERANK_API_ENDPOINT | 空 | rerank 网关完整 URL（`/v1/rerank`）；缺失视为不可用 → 降级，不报 503 |
+| ASSISTANT_RERANK_API_ENDPOINT | 空 | rerank 网关完整 URL；缺失视为不可用 → 降级，不报 503 |
+| ASSISTANT_RERANK_API_STYLE | `openai` | 接口协议：`openai` 使用顶层 query/documents 与 results；`dashscope` 使用原生 input/parameters 与 output.results |
 | ASSISTANT_RERANK_MODEL | `bge-reranker-v2-m3` | rerank 模型名；留空回退默认值 |
 | ASSISTANT_RERANK_API_KEY | 空 | rerank API Key（可选，网关不鉴权时可不填） |
 | ASSISTANT_RERANK_TOP_K | `10` | rerank 返回条数上限 |

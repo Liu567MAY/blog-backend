@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -54,6 +55,7 @@ class Settings(BaseSettings):
     # Rerank：endpoint 缺失视为不可用，检索降级而非报错
     assistant_rerank_enabled: bool = True
     assistant_rerank_api_endpoint: str | None = None
+    assistant_rerank_api_style: Literal["openai", "dashscope"] = "openai"
     assistant_rerank_model: str = "bge-reranker-v2-m3"
     assistant_rerank_api_key: str | None = None
     assistant_rerank_top_k: int = 10

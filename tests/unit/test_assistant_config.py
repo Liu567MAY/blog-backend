@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from app.core.config import Settings
 from app.core.exceptions import AppError, RateLimitError
 
@@ -110,6 +113,11 @@ def test_all_provider_keys_empty_simultaneously():
     assert s.assistant_rerank_api_endpoint is None
     assert s.assistant_rerank_api_key is None
     assert s.assistant_rerank_model == "bge-reranker-v2-m3"
+
+
+def test_rerank_api_style_rejects_unknown_value():
+    with pytest.raises(ValidationError):
+        _settings(assistant_rerank_api_style="unknown")
 
 
 def test_rate_limit_error_is_app_error_with_429():
