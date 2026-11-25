@@ -755,6 +755,173 @@ revision 规则：
 
 自动保存接口仅存在于管理端，公开端不可访问。
 
+## 15. 个人知识助手（Ask AKiL）
+
+基于管理员提供的个人 TXT 资料（`data/profile/` 目录）做 RAG 问答，不检索博客文章。
+公开端提供问答接口，管理端提供索引重建与状态查询。资料目录与向量库数据（`data/`）均已 gitignore。
+
+当前交付状态：离线自动化测试全部通过（embedding / LLM / rerank 上游均为 Mock）；
+联网端到端验收待用户提供公网可达的 API Key 与个人 TXT 资料后进行，见本节末尾备注。
+
+### 公开问答
+
+`POST /api/v1/assistant/chat`（无需认证，按 IP 限流）
+
+请求体：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| question | string | 是 | 1–500 字符；服务端去除首尾空白后判空，纯空白视为非法 |
+
+```json
+{ "question": "你做过哪些项目？" }
+```
+
+成功 `200`：
+
+```json
+{
+  "question": "你做过哪些项目？",
+  "answer": "……纯文本回答……",
+  "references": ["项目经历.txt"],
+  "degraded": false,
+  "fallback": false
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| question | string | 去除首尾空白后的问题回显 |
+| answer | string | 纯文本回答，不含 Markdown 格式 |
+| references | string[] | 引用的资料文件名；只保留本次检索命中的来源（白名单过滤），去重，最多 5 个；可为 `[]` |
+| degraded | boolean | `true` 表示 rerank 不可用，已降级为向量 + BM25 融合分排序 |
+| fallback | boolean | `true` 表示资料无命中，返回固定引导语，未调用 LLM，`references` 为 `[]` |
+
+degraded / fallback 语义：
+
+- `degraded = true`：rerank 未启用、endpoint 缺失、调用失败或超时均视为不可用，
+  自动降级为融合分（向量 0.7 + BM25 0.3）按相似度阈值过滤，不报错、不返回 503。
+- `fallback = true`：索引为空、检索无命中或命中全部被阈值过滤时，返回固定引导文案
+  （大意为"资料中没有找到相关内容，可换个问法或到博客 /blog 浏览文章"），不调用 LLM。
+- 两者可同时为 `true`（rerank 降级后仍无有效命中）。
+- LLM 输出 JSON 解析失败会带错误反馈自动重试一次，仍失败则以原文兜底作为 `answer`、
+  `references = []`（此时 `fallback` 仍为 `false`）。
+
+错误目录：
+
+| HTTP | 场景 | 响应体 |
+|---|---|---|
+| 422 | question 为空字符串或超过 500 字符（Pydantic 长度校验） | FastAPI 标准数组格式 `{ "detail": [{ "loc": ["body", "question"], "msg": "...", "type": "..." }] }` |
+| 422 | question 为纯空白 | `{ "detail": "问题不能为空" }` |
+| 422 | 命中注入启发式（指令覆盖 / 角色劫持 / 提示词套取，中英文窄模式） | `{ "detail": "问题包含指令性内容，请改为普通提问" }`；拦截发生在检索与 LLM 之前，零上游开销 |
+| 429 | 同 IP 在滑动窗口内超过额度（默认 300 秒内最多 10 次） | `{ "detail": "提问过于频繁，请稍后再试" }` |
+| 503 | 配置缺失（embedding 与 LLM 两组三件套任一为空） | `{ "detail": "助手配置不完整，缺少: ASSISTANT_EMBEDDING_MODEL, ..." }`，detail 列出全部缺失环境变量名 |
+| 503 | LLM 上游调用失败（网络错误 / 超时等） | `{ "detail": "问答服务暂时不可用，请稍后重试" }` |
+| 503 | `ASSISTANT_LLM_EXTRA_BODY` 不是合法 JSON | `{ "detail": "ASSISTANT_LLM_EXTRA_BODY 配置不是合法 JSON" }` |
+| 503 | 惰性建库失败（首次提问或资料变更后自动重建时上游失败） | `{ "detail": "重建索引失败：<异常类型名>" }` |
+
+限流与代理头说明：
+
+- 滑动窗口按 IP 计数，默认每 IP 300 秒内最多 10 次；窗口过期后自动恢复额度。
+  `ASSISTANT_RATE_LIMIT_MAX_REQUESTS=0` 表示关闭限流。
+- 限流在路由层依赖注入检查，先于配置校验与索引重建执行；被限流的请求不触发任何嵌入 / LLM 开销。
+- 默认取 TCP 对端地址。部署在 Nginx 等可信反向代理之后时，应设置
+  `ASSISTANT_TRUST_PROXY_HEADERS=true`，改为按 `X-Forwarded-For` 首段计 IP；
+  直连公网时不要开启，否则客户端可伪造该头绕过限流。
+- 限流计数为进程内存态：多 worker 部署时各进程独立计数，不共享额度。管理端接口不受限流影响。
+
+### 管理端重建索引
+
+`POST /api/v1/admin/assistant/reindex`（需要 Bearer 认证）
+
+无请求体。全量重建：读取 `ASSISTANT_PROFILE_DIR` 下全部 `*.txt`
+（UTF-8 优先、GB18030 回退，坏编码文件跳过不中断），分块、嵌入并写入向量库。
+
+成功 `200`：
+
+```json
+{ "sources": 3, "chunks": 42, "built_at": "2026-11-25T12:00:00+00:00" }
+```
+
+- `sources` 只统计产出 chunk 的文件数；目录为空合法，返回 `0 / 0`。
+- `built_at` 为 UTC ISO 8601 时间（带 `+00:00` 后缀）。
+- 错误：`401` 未登录；`503` embedding 三件套缺失（detail 列环境变量名，此接口只要求
+  embedding，不要求 LLM）；`503` 上游失败 `{ "detail": "重建索引失败：<异常类型名>" }`。
+  失败时保留旧索引元数据，不落新指纹。
+
+### 管理端索引状态
+
+`GET /api/v1/admin/assistant/status`（需要 Bearer 认证）
+
+纯本地读取：不建向量库实例、不发任何网络请求；未配置助手时也可访问。
+
+成功 `200`：
+
+```json
+{
+  "configured": false,
+  "missing_config": ["ASSISTANT_LLM_API_KEY", "ASSISTANT_EMBEDDING_API_KEY"],
+  "index": { "sources": 3, "chunks": 42, "built_at": "2026-11-25T12:00:00+00:00", "stale": true }
+}
+```
+
+- `configured`：embedding + LLM 共六个必填字段是否全部已配置。
+- `missing_config`：缺失的环境变量名列表；不含 rerank 字段（rerank 缺失只降级，不算未配置）。
+- `index` 为 `null` 表示从未建库。
+- `stale = true` 表示资料目录指纹已变化（新增 / 修改 / 删除 TXT），下次提问会自动惰性重建，
+  也可手动调用 reindex。
+- 错误：`401` 未登录。
+
+### 助手配置（ASSISTANT_* 环境变量）
+
+全部通过环境变量 / `.env` 配置。provider 字段（默认"空"的项）空字符串或纯空白视为未配置；
+`ASSISTANT_LLM_API_ENDPOINT` 若以 `/chat/completions` 结尾会自动剥掉该后缀（适配 OpenAI SDK base_url）。
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| ASSISTANT_PROFILE_DIR | `./data/profile` | 个人 TXT 资料目录 |
+| ASSISTANT_CHROMA_PATH | `./data/chroma` | Chroma 向量库持久化目录 |
+| ASSISTANT_COLLECTION | `kb_profile` | 向量库 collection 名 |
+| ASSISTANT_EMBEDDING_MODEL | 空 | Embedding 模型名（必填三件套之一） |
+| ASSISTANT_EMBEDDING_API_ENDPOINT | 空 | Embedding OpenAI 兼容 base_url |
+| ASSISTANT_EMBEDDING_API_KEY | 空 | Embedding API Key |
+| ASSISTANT_EMBEDDING_TIMEOUT | `30` | Embedding 请求超时（秒） |
+| ASSISTANT_EMBEDDING_BATCH_SIZE | `10` | 嵌入分批大小 |
+| ASSISTANT_LLM_MODEL | 空 | 问答 LLM 模型名（必填三件套之一） |
+| ASSISTANT_LLM_API_ENDPOINT | 空 | LLM OpenAI 兼容 base_url |
+| ASSISTANT_LLM_API_KEY | 空 | LLM API Key |
+| ASSISTANT_LLM_TEMPERATURE | `0.2` | 生成温度 |
+| ASSISTANT_LLM_MAX_TOKENS | `1000` | 单次回答最大 token 数 |
+| ASSISTANT_LLM_TIMEOUT | `60` | LLM 请求超时（秒） |
+| ASSISTANT_LLM_EXTRA_BODY | 空 | JSON 字符串，透传给 chat.completions（如关闭思考模式）；非法 JSON 返回 503 |
+| ASSISTANT_RERANK_ENABLED | `true` | 是否启用 rerank |
+| ASSISTANT_RERANK_API_ENDPOINT | 空 | rerank 网关完整 URL（`/v1/rerank`）；缺失视为不可用 → 降级，不报 503 |
+| ASSISTANT_RERANK_MODEL | `bge-reranker-v2-m3` | rerank 模型名；留空回退默认值 |
+| ASSISTANT_RERANK_API_KEY | 空 | rerank API Key（可选，网关不鉴权时可不填） |
+| ASSISTANT_RERANK_TOP_K | `10` | rerank 返回条数上限 |
+| ASSISTANT_RERANK_MIN_SCORE | `0.01` | rerank 相关性分数阈值 |
+| ASSISTANT_RERANK_TIMEOUT | `10` | rerank 请求超时（秒） |
+| ASSISTANT_RERANK_DOC_MAX | `512` | 送入 rerank 的单文档截断长度（字符） |
+| ASSISTANT_RECALL_TOP_K | `30` | 向量 / BM25 各自召回条数 |
+| ASSISTANT_VECTOR_WEIGHT | `0.7` | 融合分中向量分权重 |
+| ASSISTANT_BM25_WEIGHT | `0.3` | 融合分中 BM25 分权重 |
+| ASSISTANT_FUSION_TOP_K | `10` | 融合后保留条数 |
+| ASSISTANT_SIMILARITY_THRESHOLD | `0.15` | 降级路径的融合分过滤阈值 |
+| ASSISTANT_HYBRID_SEARCH_ENABLED | `true` | 是否启用 BM25 混合检索 |
+| ASSISTANT_CONTEXT_TOP_K | `5` | 送入 LLM 的资料块数上限 |
+| ASSISTANT_CONTEXT_CHUNK_MAX | `1200` | 送入 LLM 的单块截断长度（字符） |
+| ASSISTANT_MAX_CHUNK_CHARS | `1200` | 建库分块最大长度（字符） |
+| ASSISTANT_RATE_LIMIT_WINDOW_SECONDS | `300` | 限流滑动窗口（秒） |
+| ASSISTANT_RATE_LIMIT_MAX_REQUESTS | `10` | 窗口内每 IP 最大提问次数；`0` 表示关闭限流 |
+| ASSISTANT_TRUST_PROXY_HEADERS | `false` | 是否信任 `X-Forwarded-For` 首段作为限流 IP（仅可信反代后开启） |
+
+### 联网验收备注
+
+联网端到端验证尚未进行，阻塞在两项用户输入：公网可达的 embedding / rerank / LLM API Key
+（写入 gitignored 的 `.env`，不提交不回显）与个人 TXT 资料文件。就绪后流程为：
+TXT 放入 `data/profile/` → 调用 reindex → 真实提问验证 answer / references / degraded /
+注入拦截 / 限流路径。在此之前不声称联网验证通过。
+
 ## 错误码
 
 | HTTP | 场景 | 响应体 |
