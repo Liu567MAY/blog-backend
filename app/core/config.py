@@ -85,16 +85,24 @@ class Settings(BaseSettings):
         "assistant_llm_api_key",
         "assistant_llm_extra_body",
         "assistant_rerank_api_endpoint",
-        "assistant_rerank_model",
         "assistant_rerank_api_key",
         mode="before",
     )
     @classmethod
     def _blank_provider_config_to_none(cls, v: object) -> object:
-        # .env 中的空占位键（空串/纯空白）视为未配置
+        # .env 中的空占位键（空串/纯空白）视为未配置（仅限缺省 None 的 provider 字段）
         if isinstance(v, str):
             v = v.strip()
             return v or None
+        return v
+
+    @field_validator("assistant_rerank_model", mode="before")
+    @classmethod
+    def _blank_rerank_model_to_default(cls, v: object) -> object:
+        # rerank model 默认值非 None：空串/纯空白回退默认模型，而非视为未配置
+        if isinstance(v, str):
+            v = v.strip()
+            return v or "bge-reranker-v2-m3"
         return v
 
     @field_validator("assistant_llm_api_endpoint")

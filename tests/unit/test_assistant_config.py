@@ -77,6 +77,41 @@ def test_provider_strings_are_stripped():
     assert s.assistant_llm_extra_body == '{"enable_thinking": false}'
 
 
+def test_blank_rerank_model_falls_back_to_default():
+    s = _settings(assistant_rerank_model="")
+    assert s.assistant_rerank_model == "bge-reranker-v2-m3"
+
+
+def test_whitespace_rerank_model_falls_back_to_default():
+    s = _settings(assistant_rerank_model="  ")
+    assert s.assistant_rerank_model == "bge-reranker-v2-m3"
+
+
+def test_all_provider_keys_empty_simultaneously():
+    s = _settings(
+        assistant_embedding_model="",
+        assistant_embedding_api_endpoint="",
+        assistant_embedding_api_key="",
+        assistant_llm_model="",
+        assistant_llm_api_endpoint="",
+        assistant_llm_api_key="",
+        assistant_llm_extra_body="",
+        assistant_rerank_api_endpoint="",
+        assistant_rerank_api_key="",
+        assistant_rerank_model="",
+    )
+    assert s.assistant_embedding_model is None
+    assert s.assistant_embedding_api_endpoint is None
+    assert s.assistant_embedding_api_key is None
+    assert s.assistant_llm_model is None
+    assert s.assistant_llm_api_endpoint is None
+    assert s.assistant_llm_api_key is None
+    assert s.assistant_llm_extra_body is None
+    assert s.assistant_rerank_api_endpoint is None
+    assert s.assistant_rerank_api_key is None
+    assert s.assistant_rerank_model == "bge-reranker-v2-m3"
+
+
 def test_rate_limit_error_is_app_error_with_429():
     err = RateLimitError("请求过于频繁，请稍后再试")
     assert isinstance(err, AppError)
