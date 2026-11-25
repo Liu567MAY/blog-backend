@@ -14,3 +14,7 @@ __pycache__/
 # IDE
 .idea/
 .vscode/
+
+# 隔离工作区与 SDD 过程产物
+.worktrees/
+.superpowers/
