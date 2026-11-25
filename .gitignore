@@ -18,3 +18,6 @@ __pycache__/
 # 隔离工作区与 SDD 过程产物
 .worktrees/
 .superpowers/
+
+# 助手资料与向量库本地数据
+data/

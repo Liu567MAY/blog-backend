@@ -26,3 +26,7 @@ class ConflictError(AppError):
 
 class ValidationError(AppError):
     status_code = 422
+
+
+class RateLimitError(AppError):
+    status_code = 429
