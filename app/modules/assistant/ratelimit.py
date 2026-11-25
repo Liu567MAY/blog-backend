@@ -15,7 +15,8 @@ class SlidingWindowLimiter:
     """滑动窗口限流：每个 key 维护窗口内请求时间戳队列。
 
     - max_requests <= 0 时恒放行（视为关闭限流）。
-    - check 时清理窗口外时间戳（ts <= now - window 视为过期）与空 key，避免内存增长。
+    - check 时清理窗口外时间戳（ts <= now - window 视为过期）；key 本身不删除，
+      常驻进程内存直至进程结束。
     - 使用 time.monotonic() 单调时钟，不受系统时间调整影响。
     """
 

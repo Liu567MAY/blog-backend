@@ -85,6 +85,40 @@ def test_rate_limit_429_and_xff_untrusted(api):
     r = api.post("/api/v1/assistant/chat", json=q, headers={"X-Forwarded-For": "9.9.9.9"})
     assert r.status_code == 429  # 默认不信 XFF，仍按 client host 计
 
+def test_rate_limit_trusted_xff_independent_buckets(api, tmp_path):
+    # Spec §9：信任代理时按 XFF 首段分桶，同一 client host 不同首段互不占用额度
+    app.dependency_overrides[get_settings] = lambda: _settings(
+        tmp_path, assistant_trust_proxy_headers=True)
+    q = {"question": "你做过什么项目？"}
+    for first in ("1.1.1.1", "2.2.2.2"):
+        h = {"X-Forwarded-For": f"{first}, 8.8.8.8"}
+        assert api.post("/api/v1/assistant/chat", json=q, headers=h).status_code == 200
+        assert api.post("/api/v1/assistant/chat", json=q, headers=h).status_code == 200
+        assert api.post("/api/v1/assistant/chat", json=q, headers=h).status_code == 429
+    # 重复已耗尽的首段仍 429
+    r = api.post("/api/v1/assistant/chat", json=q, headers={"X-Forwarded-For": "1.1.1.1"})
+    assert r.status_code == 429
+
+def test_rate_limit_trusted_xff_empty_first_segment_falls_back_to_client(api, tmp_path):
+    # XFF 首段为空（如 ", 9.9.9.9"）→ 回落 client host，与无 XFF 请求共享额度
+    app.dependency_overrides[get_settings] = lambda: _settings(
+        tmp_path, assistant_trust_proxy_headers=True)
+    q = {"question": "你做过什么项目？"}
+    assert api.post("/api/v1/assistant/chat", json=q).status_code == 200
+    h = {"X-Forwarded-For": ", 9.9.9.9"}
+    assert api.post("/api/v1/assistant/chat", json=q, headers=h).status_code == 200
+    assert api.post("/api/v1/assistant/chat", json=q, headers=h).status_code == 429
+
+def test_retrieval_failure_503(api, monkeypatch):
+    from app.modules.assistant.store import ProfileVectorStore
+
+    def boom(self, query):
+        raise RuntimeError("embedding gateway down")
+
+    monkeypatch.setattr(ProfileVectorStore, "embed_query", boom)
+    r = api.post("/api/v1/assistant/chat", json={"question": "你做过什么项目？"})
+    assert r.status_code == 503
+
 def test_admin_reindex_requires_auth(api):
     assert api.post("/api/v1/admin/assistant/reindex").status_code == 401
     assert api.get("/api/v1/admin/assistant/status").status_code == 401

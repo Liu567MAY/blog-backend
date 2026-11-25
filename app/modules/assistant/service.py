@@ -346,7 +346,8 @@ def _ask_llm(
         messages.append({"role": "assistant", "content": raw})
         messages.append({"role": "user", "content": _RETRY_FEEDBACK})
     logger.info("LLM 两次解析/结构校验失败，原文兜底：耗时 %.2fs", time.perf_counter() - started)
-    return {"answer": raw, "references": []}
+    # 原文为空时用兜底文案，保证 answer 非空（LLM 已调用，chat 侧 fallback 仍为 False）
+    return {"answer": raw or FALLBACK_ANSWER, "references": []}
 
 
 def _fallback_response(question: str, degraded: bool = False) -> AssistantChatResponse:
@@ -392,8 +393,13 @@ def chat(question: str, settings: Settings) -> AssistantChatResponse:
     if store.doc_count == 0:
         return _fallback_response(q)
 
-    query_embedding = store.embed_query(q)
-    candidates = store.search(q, query_embedding=query_embedding)
+    try:
+        query_embedding = store.embed_query(q)
+        candidates = store.search(q, query_embedding=query_embedding)
+    except Exception as exc:
+        # 隐私：仅记录异常类型，不记录问题与资料内容
+        logger.warning("检索失败：%s", type(exc).__name__)
+        raise ServiceUnavailableError("问答服务暂时不可用，请稍后重试") from exc
     if not candidates:
         return _fallback_response(q)
 

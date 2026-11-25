@@ -89,6 +89,29 @@ def test_bad_json_retries_then_raw_fallback(env, monkeypatch):
     assert out.answer == "还不是JSON" and out.references == []
 
 
+def test_empty_llm_content_uses_fallback_answer(env, monkeypatch):
+    calls = _llm(monkeypatch, ["", ""])
+    out = service.chat("问题", env)
+    assert out.answer == service.FALLBACK_ANSWER  # 空原文不得返回 answer=""
+    assert out.references == []
+    assert out.fallback is False  # LLM 已被调用，按 API.md 语义 fallback=False
+    assert len(calls) == 2
+
+
+def test_retrieval_failure_503(env, monkeypatch):
+    from app.modules.assistant.store import ProfileVectorStore
+
+    service.ensure_index(env)  # 先建好健康索引，隔离检索期故障
+
+    def boom(self, query):
+        raise RuntimeError("embedding gateway down")
+
+    monkeypatch.setattr(ProfileVectorStore, "embed_query", boom)
+    with pytest.raises(ServiceUnavailableError) as e:
+        service.chat("你做过什么项目？", env)
+    assert "问答服务暂时不可用" in e.value.detail
+
+
 def test_fenced_json_parsed(env, monkeypatch):
     _llm(monkeypatch, ['```json\n{"answer": "围栏内", "references": []}\n```'])
     assert service.chat("问题", env).answer == "围栏内"

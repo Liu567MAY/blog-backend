@@ -19,7 +19,8 @@ def _check_rate_limit(
     if settings.assistant_trust_proxy_headers:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
-            ip = forwarded.split(",")[0].strip()
+            # 首段为空（如 ", 9.9.9.9"）时回落 client host，避免所有空首段共享一个桶
+            ip = forwarded.split(",")[0].strip() or ip
     if not get_limiter(settings).check(ip):
         raise RateLimitError("提问过于频繁，请稍后再试")
 
