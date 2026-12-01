@@ -13,6 +13,7 @@ class ArticleCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     slug: str | None = Field(default=None, max_length=200)
     summary: str | None = Field(default=None, max_length=500)
+    cover_url: str | None = Field(default=None, max_length=500)
     content_markdown: str = ""
     status: ArticleStatus = ArticleStatus.DRAFT
     category_id: Annotated[int, Field(ge=1)] | None = None
@@ -24,6 +25,7 @@ class ArticleUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     slug: str | None = Field(default=None, max_length=200)
     summary: str | None = Field(default=None, max_length=500)
+    cover_url: str | None = Field(default=None, max_length=500)
     content_markdown: str | None = None
     status: ArticleStatus | None = None
     category_id: Annotated[int, Field(ge=1)] | None = None
@@ -38,6 +40,7 @@ class ArticleResponse(BaseModel):
     title: str
     slug: str
     summary: str | None
+    cover_url: str | None
     status: ArticleStatus
     created_at: datetime
     updated_at: datetime
@@ -61,6 +64,7 @@ class PublicArticleListItem(BaseModel):
     title: str
     slug: str
     summary: str | None
+    cover_url: str | None
     published_at: datetime | None
 
 

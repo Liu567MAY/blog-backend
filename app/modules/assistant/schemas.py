@@ -22,8 +22,14 @@ class AssistantStatusResponse(BaseModel):
     index: IndexStatus | None = None
 
 
+class AssistantTurn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    answer: str = Field(min_length=1, max_length=10000)
+
+
 class AssistantChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
+    history: list[AssistantTurn] = Field(default_factory=list, max_length=6)
 
 
 class AssistantChatResponse(BaseModel):

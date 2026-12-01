@@ -35,4 +35,4 @@ def chat(
     data: AssistantChatRequest,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AssistantChatResponse:
-    return service.chat(data.question, settings)
+    return service.chat(data.question, settings, history=data.history)
