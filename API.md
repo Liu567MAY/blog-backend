@@ -59,6 +59,7 @@ Authorization: Bearer <access_token>
 | title | string | 是 | — | 1–200 字符，纯空白视为非法 |
 | slug | string | 否 | 自动生成 | ≤200 字符，仅小写字母 / 数字 / 连字符，不能以连字符开头结尾；全局唯一 |
 | summary | string | 否 | null | ≤500 字符 |
+| cover_url | string | 否 | null | ≤500 字符，封面图地址；必须以 `http://` 或 `https://` 开头，通常填上传接口返回的 `public_url` |
 | content_markdown | string | 否 | `""` | Markdown 原文，后端原样存储，不生成 HTML |
 | status | string | 否 | `"draft"` | 仅 `"draft"` / `"published"` |
 | category_id | integer \| null | 否 | `null` | 主分类 ID；不存在返回 422 |
@@ -85,6 +86,7 @@ slug 规则：
   "title": "LangGraph 入门",
   "slug": "langgraph-intro",
   "summary": "学习 LangGraph 的基本原理",
+  "cover_url": "https://img.example.com/articles/2026/11/5f0c...e1.png",
   "content_markdown": "# LangGraph",
   "status": "published",
   "category_id": 1,
@@ -100,6 +102,7 @@ slug 规则：
   "title": "我的第一篇文章",
   "slug": "my-first-post",
   "summary": "摘要可选",
+  "cover_url": "https://img.example.com/articles/2026/11/5f0c...e1.png",
   "status": "published",
   "created_at": "2026-11-17T14:58:07",
   "updated_at": "2026-11-17T14:58:07",
@@ -142,6 +145,7 @@ slug 规则：
       "title": "草稿示例",
       "slug": "draft-example",
       "summary": null,
+      "cover_url": null,
       "status": "draft",
       "created_at": "2026-11-17T15:10:00",
       "updated_at": "2026-11-17T15:10:00",
@@ -175,6 +179,7 @@ slug 规则：
   "title": "草稿示例",
   "slug": "draft-example",
   "summary": null,
+  "cover_url": null,
   "status": "draft",
   "created_at": "2026-11-17T15:10:00",
   "updated_at": "2026-11-17T15:10:00",
@@ -289,13 +294,14 @@ await new Promise((resolve, reject) => {
 
 `PATCH /api/v1/admin/articles/{id}`（需要 Bearer 认证）
 
-支持部分字段更新。请求中未出现的字段保持不变；`summary` 显式传 `null` 可清空摘要，其他字段传 `null` 返回 422。
+支持部分字段更新。请求中未出现的字段保持不变；`summary`、`cover_url`、`category_id` 显式传 `null` 可清空对应字段，其他字段传 `null` 返回 422（`tag_ids` 传 `null` 同样返回 422，清空请传 `[]`）。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | title | string | 否 | 1–200 字符，纯空白非法 |
 | slug | string | 否 | 规则同新增；修改后仍需全局唯一 |
 | summary | string \| null | 否 | ≤500 字符；`null` 表示清空 |
+| cover_url | string \| null | 否 | ≤500 字符；不传保持原封面，`null` 表示移除封面；非 `http(s)://` 开头返回 422 |
 | content_markdown | string | 否 | Markdown 原文 |
 | status | string | 否 | `"draft"` / `"published"` |
 | category_id | integer \| null | 否 | 不传保持原分类；传 `null` 解除分类 |
@@ -390,6 +396,7 @@ GET /api/v1/articles?keyword=Python&category=backend&tag=fastapi
       "title": "已发布示例",
       "slug": "published-example",
       "summary": "摘要",
+      "cover_url": "https://img.example.com/articles/2026/11/5f0c...e1.png",
       "published_at": "2026-11-17T15:00:00"
     }
   ],
@@ -417,6 +424,7 @@ GET /api/v1/articles?keyword=Python&category=backend&tag=fastapi
   "title": "已发布示例",
   "slug": "published-example",
   "summary": "摘要",
+  "cover_url": "https://img.example.com/articles/2026/11/5f0c...e1.png",
   "published_at": "2026-11-17T15:00:00",
   "content_markdown": "# 标题\n\n正文 Markdown 原文",
   "created_at": "2026-11-17T14:58:07",
@@ -604,6 +612,7 @@ GET /api/v1/articles?keyword=Python&category=backend&tag=fastapi
 | 字段 | 类型 | 约束 |
 |---|---|---|
 | category_id | int | NULL, FK → category.id, ON DELETE RESTRICT, INDEX |
+| cover_url | varchar(500) | NULL，封面图地址 |
 
 ### article_tags
 
@@ -631,16 +640,17 @@ GET /api/v1/articles?keyword=Python&category=backend&tag=fastapi
 
 ### Alembic 迁移
 
-- 当前版本：`d8e4f1a2b6c9`
-- 前序版本：`c7d9e2f4a6b8`
+- 当前版本：`09f1c3613cef`
+- 前序版本：`d8e4f1a2b6c9`
 - `c7d9e2f4a6b8` 新增分类、标签和文章关联。
 - `d8e4f1a2b6c9` 只新增 `article_autosave` 表。
+- `09f1c3613cef` 只新增 `article.cover_url` 列，已有文章封面保持 `NULL`。
 - 迁移不重建、不清空已有文章，已有文章 `category_id` 保持 `NULL`，标签为空。
-- 降级时依次移除外键、索引和 `article_autosave` 表，不影响正式文章。
+- 降级时依次移除 `cover_url` 列、外键、索引和 `article_autosave` 表，不影响正式文章其余字段。
 
 ## 14. 自动保存与草稿恢复
 
-自动保存使用独立快照，不写入正式 `Article`。适用于新建文章和编辑已发布文章；不会改变文章标题、正文、状态、`published_at` 或分类标签。
+自动保存使用独立快照，不写入正式 `Article`。适用于新建文章和编辑已发布文章；不会改变文章标题、正文、状态、`published_at`、封面或分类标签。
 
 所有接口均需要管理员 JWT。
 
@@ -755,6 +765,180 @@ revision 规则：
 
 自动保存接口仅存在于管理端，公开端不可访问。
 
+## 15. 个人知识助手（Ask AKiL）
+
+基于管理员提供的个人 TXT 资料（`data/profile/` 目录）做 RAG 问答，不检索博客文章。
+公开端提供问答接口，管理端提供索引重建与状态查询。资料目录与向量库数据（`data/`）均已 gitignore。
+
+问候和普通闲聊也由模型回应；涉及个人事实的问题依据检索到的资料作答，资料不足时应明确说明。
+
+### 公开问答
+
+`POST /api/v1/assistant/chat`（无需认证，按 IP 限流）
+
+请求体：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| question | string | 是 | 1–500 字符；服务端去除首尾空白后判空，纯空白视为非法 |
+| history | object[] | 否 | 最多 6 轮，按时间顺序排列；每轮包含 `question`（1–500 字符）与 `answer`（1–10000 字符）；省略时默认为空 |
+
+```json
+{
+  "question": "能详细介绍一下吗？",
+  "history": [{ "question": "你做过哪些项目？", "answer": "我做过博客后端。" }]
+}
+```
+
+历史由客户端随请求提供，服务端仅用于理解上下文，不作为个人事实依据；简短的指代追问会结合上一轮问题检索。历史超过 6 轮或字段不符合长度限制时返回 422。
+
+成功 `200`：
+
+```json
+{
+  "question": "你做过哪些项目？",
+  "answer": "……纯文本回答……",
+  "references": ["项目经历.txt"],
+  "degraded": false,
+  "fallback": false
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| question | string | 去除首尾空白后的问题回显 |
+| answer | string | 纯文本回答，不含 Markdown 格式 |
+| references | string[] | 引用的资料文件名；只保留实际传入模型的资料来源，去重，最多 5 个；可为 `[]` |
+| degraded | boolean | `true` 表示 rerank 不可用且采用了融合分筛选出的资料 |
+| fallback | boolean | 当前模型作答时为 `false`，保留此字段供客户端兼容 |
+
+degraded / fallback 语义：
+
+- `degraded = true`：rerank 未启用、endpoint 缺失、调用失败或超时均视为不可用，
+  自动降级为融合分（向量 0.7 + BM25 0.3）按相似度阈值过滤，不报错、不返回 503。
+- 索引为空、检索无命中或结果全部被阈值过滤时，仍调用 LLM；无可引用资料时 `references` 为空，`fallback` 为 `false`。模型被要求自然回应闲聊，并在个人资料不足时说明不确定。
+- rerank 不可用但没有采用任何资料时，`degraded` 为 `false`。
+- LLM 输出 JSON 解析失败会带错误反馈自动重试一次，仍失败则以原文兜底作为 `answer`、
+  `references = []`（此时 `fallback` 仍为 `false`）。
+
+错误目录：
+
+| HTTP | 场景 | 响应体 |
+|---|---|---|
+| 422 | question 为空字符串或超过 500 字符（Pydantic 长度校验） | FastAPI 标准数组格式 `{ "detail": [{ "loc": ["body", "question"], "msg": "...", "type": "..." }] }` |
+| 422 | history 超过 6 轮，或其中 question / answer 不符合长度与类型要求 | FastAPI 标准数组格式，指出出错字段 |
+| 422 | question 为纯空白 | `{ "detail": "问题不能为空" }` |
+| 422 | 命中注入启发式（指令覆盖 / 角色劫持 / 提示词套取，中英文窄模式） | `{ "detail": "问题包含指令性内容，请改为普通提问" }`；拦截发生在检索与 LLM 之前，零上游开销 |
+| 429 | 同 IP 在滑动窗口内超过额度（默认 300 秒内最多 10 次） | `{ "detail": "提问过于频繁，请稍后再试" }` |
+| 503 | 配置缺失（embedding 与 LLM 两组三件套任一为空） | `{ "detail": "助手配置不完整，缺少: ASSISTANT_EMBEDDING_MODEL, ..." }`，detail 列出全部缺失环境变量名 |
+| 503 | LLM 上游调用失败（网络错误 / 超时等） | `{ "detail": "问答服务暂时不可用，请稍后重试" }` |
+| 503 | 检索服务调用失败 | `{ "detail": "问答服务暂时不可用，请稍后重试" }` |
+| 503 | `ASSISTANT_LLM_EXTRA_BODY` 不是合法 JSON | `{ "detail": "ASSISTANT_LLM_EXTRA_BODY 配置不是合法 JSON" }` |
+| 503 | 惰性建库失败（首次提问或资料变更后自动重建时上游失败） | `{ "detail": "重建索引失败：<异常类型名>" }` |
+
+限流与代理头说明：
+
+- 滑动窗口按 IP 计数，默认每 IP 300 秒内最多 10 次；窗口过期后自动恢复额度。
+  `ASSISTANT_RATE_LIMIT_MAX_REQUESTS=0` 表示关闭限流。
+- 限流在路由层依赖注入检查，先于配置校验与索引重建执行；被限流的请求不触发任何嵌入 / LLM 开销。
+- 默认取 TCP 对端地址。部署在 Nginx 等可信反向代理之后时，应设置
+  `ASSISTANT_TRUST_PROXY_HEADERS=true`，改为按 `X-Forwarded-For` 首段计 IP；
+  直连公网时不要开启，否则客户端可伪造该头绕过限流。
+- 限流计数为进程内存态：多 worker 部署时各进程独立计数，不共享额度。管理端接口不受限流影响。
+
+### 管理端重建索引
+
+`POST /api/v1/admin/assistant/reindex`（需要 Bearer 认证）
+
+无请求体。全量重建：读取 `ASSISTANT_PROFILE_DIR` 下全部 `*.txt`
+（UTF-8 优先、GB18030 回退，坏编码文件跳过不中断），分块、嵌入并写入向量库。
+
+成功 `200`：
+
+```json
+{ "sources": 3, "chunks": 42, "built_at": "2026-11-25T12:00:00+00:00" }
+```
+
+- `sources` 只统计产出 chunk 的文件数；目录为空合法，返回 `0 / 0`。
+- `built_at` 为 UTC ISO 8601 时间（带 `+00:00` 后缀）。
+- 错误：`401` 未登录；`503` embedding 三件套缺失（detail 列环境变量名，此接口只要求
+  embedding，不要求 LLM）；`503` 上游失败 `{ "detail": "重建索引失败：<异常类型名>" }`。
+  失败时保留旧索引元数据，不落新指纹。
+
+### 管理端索引状态
+
+`GET /api/v1/admin/assistant/status`（需要 Bearer 认证）
+
+纯本地读取：不建向量库实例、不发任何网络请求；未配置助手时也可访问。
+
+成功 `200`：
+
+```json
+{
+  "configured": false,
+  "missing_config": ["ASSISTANT_LLM_API_KEY", "ASSISTANT_EMBEDDING_API_KEY"],
+  "index": { "sources": 3, "chunks": 42, "built_at": "2026-11-25T12:00:00+00:00", "stale": true }
+}
+```
+
+- `configured`：embedding + LLM 共六个必填字段是否全部已配置。
+- `missing_config`：缺失的环境变量名列表；不含 rerank 字段（rerank 缺失只降级，不算未配置）。
+- `index` 为 `null` 表示从未建库。
+- `stale = true` 表示资料目录指纹已变化（新增 / 修改 / 删除 TXT），下次提问会自动惰性重建，
+  也可手动调用 reindex。
+- 错误：`401` 未登录。
+
+### 助手配置（ASSISTANT_* 环境变量）
+
+全部通过环境变量 / `.env` 配置。provider 字段（默认"空"的项）空字符串或纯空白视为未配置；
+`ASSISTANT_LLM_API_ENDPOINT` 若以 `/chat/completions` 结尾会自动剥掉该后缀（适配 OpenAI SDK base_url）。
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| ASSISTANT_PROFILE_DIR | `./data/profile` | 个人 TXT 资料目录 |
+| ASSISTANT_CHROMA_PATH | `./data/chroma` | Chroma 向量库持久化目录 |
+| ASSISTANT_COLLECTION | `kb_profile` | 向量库 collection 名 |
+| ASSISTANT_EMBEDDING_MODEL | 空 | Embedding 模型名（必填三件套之一） |
+| ASSISTANT_EMBEDDING_API_ENDPOINT | 空 | Embedding OpenAI 兼容 base_url |
+| ASSISTANT_EMBEDDING_API_KEY | 空 | Embedding API Key |
+| ASSISTANT_EMBEDDING_TIMEOUT | `30` | Embedding 请求超时（秒） |
+| ASSISTANT_EMBEDDING_BATCH_SIZE | `10` | 嵌入分批大小 |
+| ASSISTANT_LLM_MODEL | 空 | 问答 LLM 模型名（必填三件套之一） |
+| ASSISTANT_LLM_API_ENDPOINT | 空 | LLM OpenAI 兼容 base_url |
+| ASSISTANT_LLM_API_KEY | 空 | LLM API Key |
+| ASSISTANT_LLM_TEMPERATURE | `0.2` | 生成温度 |
+| ASSISTANT_LLM_MAX_TOKENS | `1000` | 单次回答最大 token 数 |
+| ASSISTANT_LLM_TIMEOUT | `60` | LLM 请求超时（秒） |
+| ASSISTANT_LLM_EXTRA_BODY | 空 | JSON 字符串，透传给 chat.completions（如关闭思考模式）；非法 JSON 返回 503 |
+| ASSISTANT_RERANK_ENABLED | `true` | 是否启用 rerank |
+| ASSISTANT_RERANK_API_ENDPOINT | 空 | rerank 网关完整 URL；缺失视为不可用 → 降级，不报 503 |
+| ASSISTANT_RERANK_API_STYLE | `openai` | 接口协议：`openai` 使用顶层 query/documents 与 results；`dashscope` 使用原生 input/parameters 与 output.results |
+| ASSISTANT_RERANK_MODEL | `bge-reranker-v2-m3` | rerank 模型名；留空回退默认值 |
+| ASSISTANT_RERANK_API_KEY | 空 | rerank API Key（可选，网关不鉴权时可不填） |
+| ASSISTANT_RERANK_TOP_K | `10` | rerank 返回条数上限 |
+| ASSISTANT_RERANK_MIN_SCORE | `0.01` | rerank 相关性分数阈值 |
+| ASSISTANT_RERANK_TIMEOUT | `10` | rerank 请求超时（秒） |
+| ASSISTANT_RERANK_DOC_MAX | `512` | 送入 rerank 的单文档截断长度（字符） |
+| ASSISTANT_RECALL_TOP_K | `30` | 向量 / BM25 各自召回条数 |
+| ASSISTANT_VECTOR_WEIGHT | `0.7` | 融合分中向量分权重 |
+| ASSISTANT_BM25_WEIGHT | `0.3` | 融合分中 BM25 分权重 |
+| ASSISTANT_FUSION_TOP_K | `10` | 融合后保留条数 |
+| ASSISTANT_SIMILARITY_THRESHOLD | `0.15` | 降级路径的融合分过滤阈值 |
+| ASSISTANT_HYBRID_SEARCH_ENABLED | `true` | 是否启用 BM25 混合检索 |
+| ASSISTANT_CONTEXT_TOP_K | `5` | 送入 LLM 的资料块数上限 |
+| ASSISTANT_CONTEXT_CHUNK_MAX | `1200` | 送入 LLM 的单块截断长度（字符） |
+| ASSISTANT_MAX_CHUNK_CHARS | `1200` | 建库分块最大长度（字符） |
+| ASSISTANT_RATE_LIMIT_WINDOW_SECONDS | `300` | 限流滑动窗口（秒） |
+| ASSISTANT_RATE_LIMIT_MAX_REQUESTS | `10` | 窗口内每 IP 最大提问次数；`0` 表示关闭限流 |
+| ASSISTANT_TRUST_PROXY_HEADERS | `false` | 是否信任 `X-Forwarded-For` 首段作为限流 IP（仅可信反代后开启） |
+
+### 联网验收备注
+
+联网验收需要正确配置可访问的 embedding / LLM 服务及个人 TXT 资料；rerank 可选。
+敏感配置写入 gitignored 的 `.env`，不要提交或回显。资料放入 `data/profile/` 并完成索引后，
+可依次验证问候、个人事实提问、多轮追问、无资料问题、引用、降级、注入拦截及限流。
+具体环境是否验收通过，应以实际测试结果为准。
+
 ## 错误码
 
 | HTTP | 场景 | 响应体 |
@@ -762,7 +946,7 @@ revision 规则：
 | 401 | 未携带 token / token 无效或过期 / 登录失败 | `{ "detail": "错误说明" }`，带 `WWW-Authenticate: Bearer` 头 |
 | 404 | 文章、分类、标签或自动保存快照不存在 / 公开端文章未发布 / 快照不属于当前管理员 | `{ "detail": "文章不存在" }` 等 |
 | 409 | slug、分类/标签名称冲突；删除使用中的分类/标签；自动保存 revision 冲突 | `{ "detail": "错误说明" }` |
-| 422 | 业务校验失败（发布空正文、空白标题、非法 slug、关联分类/标签/文章不存在、空更新请求、图片类型/大小非法） | `{ "detail": "错误说明" }` |
+| 422 | 业务校验失败（发布空正文、空白标题、非法 slug、封面地址非 http(s)、关联分类/标签/文章不存在、空更新请求、图片类型/大小非法） | `{ "detail": "错误说明" }` |
 | 422 | 请求体或查询参数校验失败（缺字段、超长、status 非法、page/page_size 越界等，FastAPI 标准格式） | `{ "detail": [{ "loc": ["body", "title"], "msg": "...", "type": "..." }] }` |
 | 503 | OSS 配置不完整或配置格式错误，无法签发上传 URL | `{ "detail": "OSS 配置不完整，缺少: OSS_BUCKET, ..." }` |
 

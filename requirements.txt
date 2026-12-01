@@ -8,3 +8,9 @@ uvicorn==0.34.2
 PyJWT==2.10.1
 argon2-cffi==23.1.0
 oss2==2.19.1
+chromadb==0.5.23
+openai==1.109.1
+jieba==0.42.1
+numpy==2.2.6
+posthog==3.25.0
+httpx==0.28.1

@@ -39,6 +39,7 @@ class Article(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     slug: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
     summary: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    cover_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # 只存 Markdown 原文，不生成 / 存储 HTML
     content_markdown: Mapped[str] = mapped_column(
         Text().with_variant(MEDIUMTEXT(), "mysql"), nullable=False, default=""

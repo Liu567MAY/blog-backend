@@ -1,5 +1,3 @@
-import hashlib
-import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -7,15 +5,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.slug import normalize_manual_slug, slugify
 from app.modules.articles import repository
 from app.modules.articles.models import Article, ArticleStatus
 from app.modules.articles.schemas import ArticleCreateRequest, ArticleUpdateRequest
 from app.modules.autosaves import service as autosave_service
 from app.modules.categories import service as category_service
 from app.modules.tags import service as tag_service
-
-_SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_MAX_SLUG_LENGTH = 200
 
 DEFAULT_PAGE = 1
 DEFAULT_PAGE_SIZE = 10
@@ -34,19 +30,8 @@ class ArticlePage:
         return (self.total + self.page_size - 1) // self.page_size
 
 
-def _slugify_title(title: str) -> str:
-    """提取标题中的 ASCII 字母数字生成 slug；中文等非 ASCII 字符会被过滤。"""
-    ascii_part = title.lower().encode("ascii", "ignore").decode()
-    slug = re.sub(r"[^a-z0-9]+", "-", ascii_part).strip("-")
-    return slug[:_MAX_SLUG_LENGTH].rstrip("-")
-
-
 def _generate_unique_slug(db: Session, title: str) -> str:
-    base = _slugify_title(title)
-    if not base:
-        # 纯中文等无法转写的标题：用标题哈希兜底，保证稳定且非空
-        digest = hashlib.sha256(title.encode("utf-8")).hexdigest()[:12]
-        base = f"post-{digest}"
+    base = slugify(title, fallback_prefix="post")
     slug = base
     suffix = 2
     while repository.get_by_slug(db, slug) is not None:
@@ -55,20 +40,19 @@ def _generate_unique_slug(db: Session, title: str) -> str:
     return slug
 
 
-def _normalize_manual_slug(slug: str) -> str:
-    normalized = slug.strip().lower()
-    if not _SLUG_PATTERN.match(normalized) or len(normalized) > _MAX_SLUG_LENGTH:
-        raise ValidationError("slug 只能包含小写字母、数字和连字符，且不能以连字符开头或结尾")
-    return normalized
-
-
 def _resolve_slug(db: Session, title: str, manual_slug: str | None) -> str:
     if manual_slug is None:
         return _generate_unique_slug(db, title)
-    slug = _normalize_manual_slug(manual_slug)
+    slug = normalize_manual_slug(manual_slug)
     if repository.get_by_slug(db, slug) is not None:
         raise ConflictError(f"slug 已存在: {slug}")
     return slug
+
+
+def _validate_cover_url(cover_url: str | None) -> str | None:
+    if cover_url is not None and not cover_url.startswith(("https://", "http://")):
+        raise ValidationError("cover_url 必须以 http:// 或 https:// 开头")
+    return cover_url
 
 
 def create_article(
@@ -95,6 +79,7 @@ def create_article(
         title=title,
         slug=slug,
         summary=data.summary,
+        cover_url=_validate_cover_url(data.cover_url),
         content_markdown=data.content_markdown,
         status=data.status,
         published_at=now if data.status is ArticleStatus.PUBLISHED else None,
@@ -221,7 +206,7 @@ def update_article(
     if "slug" in provided:
         if data.slug is None:
             raise ValidationError("slug 不能为 null")
-        slug = _normalize_manual_slug(data.slug)
+        slug = normalize_manual_slug(data.slug)
         existing = repository.get_by_slug(db, slug)
         if existing is not None and existing.id != article.id:
             raise ConflictError(f"slug 已存在: {slug}")
@@ -229,6 +214,10 @@ def update_article(
     summary = article.summary
     if "summary" in provided:
         summary = data.summary
+
+    cover_url = article.cover_url
+    if "cover_url" in provided:
+        cover_url = _validate_cover_url(data.cover_url)
 
     category = article.category
     if "category_id" in provided:
@@ -248,6 +237,7 @@ def update_article(
     article.title = title
     article.slug = slug
     article.summary = summary
+    article.cover_url = cover_url
     article.content_markdown = content_markdown
     article.status = status
     article.category = category
